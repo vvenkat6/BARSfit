@@ -3,8 +3,7 @@
 **Beta Approach for Risk Summarization** · Vaishnavi Venkat
 
 Fit beta priors, turn repeated binary observations into scores and inspect
-the contribution of each occasion. Version 0.2.0 is a research development
-draft. Check it in R and confirm licensing and contact information before release.
+the contribution of each occasion.
 
 ## Try it in RStudio
 
@@ -231,4 +230,6 @@ No intervals are estimated. Compare likelihoods only for the same records.
 
 Diaz-Santana MV, Rogers M, Weinberg CR (2025).
 [Beta Approach for Risk Summarization](https://doi.org/10.1097/EDE.0000000000001880).
-The adaptive numerical search and checks are implementation choices.
+
+Venkat, V., Goldblatt, D., Rogers, M. et al (2026). 
+[History of miscarriage and type 2 diabetes] (https://doi.org/10.1038/s41598-026-71644-6).
