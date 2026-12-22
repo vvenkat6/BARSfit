@@ -7,7 +7,7 @@ bars_example <- function() {
 }
 
 # Never evaluate console text as code.
-guide_inputs <- function(data, ask=readline) {
+guide_inputs <- function(data, ask=readline, manual_adjustment=bars_adjustment) {
   if (!is.data.frame(data) || !nrow(data) || anyDuplicated(names(data)))
     stop("Use a nonempty data frame with unique column names.")
   answer <- function(prompt,default=NULL) {
@@ -39,15 +39,21 @@ guide_inputs <- function(data, ask=readline) {
       message("Use column names or numbers from the list.")
     }
   }
-  reference_value <- function(nm) {
+  reference_modes <- c(":minimum",":restricted_minimum")
+  reference_value <- function(nm, first=FALSE) {
     v <- data[[nm]]
     if (is.factor(v) || is.character(v)) {
       opts <- if (is.factor(v)) levels(v) else levels(factor(v))
       if (!length(opts)) stop("No factor levels for ",nm)
+      if (first && any(reference_modes %in% opts))
+        stop("The guide reserves :minimum and :restricted_minimum. Supply the reference in code.")
+      if (first) opts <- c(opts,reference_modes)
       return(choice(paste("Reference for",nm),opts))
     }
     repeat {
-      val <- suppressWarnings(as.numeric(answer(paste0("Reference value for ",nm,": "))))
+      raw <- answer(paste0("Reference value for ",nm,": "))
+      if (first && raw %in% reference_modes) return(raw)
+      val <- suppressWarnings(as.numeric(raw))
       if (is.finite(val)) return(val)
       message("Enter a finite number.")
     }
@@ -70,7 +76,7 @@ guide_inputs <- function(data, ask=readline) {
   }
   specs <- stats::setNames(vector("list",length(outcomes)),outcomes)
   masks <- list()
-  # Each stage can use a different flag column. Blank means all rows.
+  # Each optional flag defaults to all rows.
   pick <- function(label) {
     nm <- columns(paste0(label," eligibility column (0/1, blank for all)"),optional=TRUE)
     if (is.null(nm)) return("")
@@ -85,16 +91,38 @@ guide_inputs <- function(data, ask=readline) {
     vars <- columns("Additive predictor columns, separated by commas",many=TRUE)
     if (any(vars %in% c(id,nm)) || any(make.names(vars)!=vars) || any(vars=="."))
       stop("Use ordinary predictor names. Exclude the identifier and response.")
-    ref <- stats::setNames(lapply(vars, reference_value),vars)
+    message("Enter fixed reference values, or type :minimum at the first prompt ",
+            "to select the observed profile with the lowest model risk across all predictors. ",
+            "Use :restricted_minimum to limit this search with a separate 0/1 column.")
+    first <- reference_value(vars[1L],first=TRUE)
+    select_profile <- first %in% reference_modes
+    ref <- if (select_profile) substring(first,2L) else
+      stats::setNames(c(list(first),lapply(vars[-1L],reference_value)),vars)
     policy <- choice("Affected rows with RR below 1",c("error","cap","allow"))
+    eligible <- reference_eligible <- NULL
+    if (mode=="estimate" || select_profile) {
+      label <- if (mode=="estimate") "Log-binomial model" else
+        if (identical(ref,"minimum")) "Reference selection" else "Base adjustment"
+      masks[[nm]] <- c(masks[[nm]],adjust=pick(label))
+      eligible <- mask_column(data,masks[[nm]][["adjust"]])
+    }
+    if (identical(ref,"restricted_minimum")) {
+      flag <- columns("Reference pool column (0/1, required, limits selection only)")
+      reference_eligible <- mask_column(data,flag)
+      masks[[nm]] <- c(masks[[nm]],reference=flag)
+    }
     if (mode=="estimate") {
       if (make.names(nm)!=nm) stop("Rename the response to a syntactic R name for the guide.")
-      masks[[nm]] <- c(masks[[nm]],adjust=pick("Log-binomial model"))
       specs[[nm]] <- bars_learn(data,stats::reformulate(vars,response=nm),ref,
-          eligible=mask_column(data,masks[[nm]][["adjust"]]),below_one=policy)
+          eligible=eligible,below_one=policy,reference_eligible=reference_eligible)
     } else {
-      specs[[nm]] <- bars_adjustment(data,stats::reformulate(vars),ref,
-                                     scale=mode,below_one=policy)
+      specs[[nm]] <- manual_adjustment(data,stats::reformulate(vars),ref,
+          scale=mode,below_one=policy,eligible=eligible,reference_eligible=reference_eligible)
+    }
+    if (select_profile) {
+      profile <- specs[[nm]]$reference
+      message("Selected scoring reference: ",
+              paste(names(profile),vapply(profile,as.character,character(1)),sep="=",collapse=", "))
     }
   }
   denominator <- if (all(vapply(specs,is.null,logical(1)))) "weighted" else

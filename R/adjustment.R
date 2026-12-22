@@ -57,17 +57,39 @@ read_bars_values <- function(terms, scale, ask=readline) {
   value
 }
 
-make_bars_design <- function(data,formula,reference,below_one,scale) {
+make_bars_design <- function(data,formula,reference,below_one,scale,pool,min_cell,reference_eligible) {
   if (!inherits(formula,"formula") || length(formula)!=2L || !check_rhs(formula[[2L]]))
     stop("Use a one-sided formula of column names, +, * and : only. Prepare transformations first.")
   vars <- all.vars(formula)
   if (!length(vars) || !is.data.frame(data) || !all(vars %in% names(data)))
     stop("All specified predictors must be columns in data.")
+  if (!is.numeric(min_cell) || length(min_cell)!=1L || !is.null(dim(min_cell)) ||
+      !is.finite(min_cell) || min_cell<1 || min_cell!=floor(min_cell))
+    stop("min_cell must be a positive whole number.")
+  method <- if (identical(reference,"minimum") || identical(reference,"restricted_minimum"))
+    reference else "fixed"
+  restrict <- method=="restricted_minimum"
+  if (restrict) {
+    if (is.null(reference_eligible) || !is.logical(reference_eligible) ||
+        !is.null(dim(reference_eligible)) || length(reference_eligible)!=nrow(data) ||
+        anyNA(reference_eligible))
+      stop("restricted_minimum requires one nonmissing TRUE or FALSE per row in reference_eligible.")
+  } else if (!is.null(reference_eligible)) {
+    stop("Use reference_eligible only with reference='restricted_minimum'.")
+  }
+  # Never subset the fitting design or change factor coding for reference selection.
+  candidates <- if (restrict) pool & reference_eligible else pool
+  if (method!="fixed") {
+    # A temporary row supplies the predictor types before coefficients are available.
+    candidates <- candidates & stats::complete.cases(lapply(vars,function(nm) data[[nm]]))
+    if (!any(candidates)) stop("No complete eligible rows for the ",method," reference.")
+    reference <- observed_profile(data,vars,which(candidates)[1L])
+  }
   if (!is.list(reference) || anyDuplicated(names(reference)) ||
       !setequal(names(reference),vars) ||
       any(!vapply(reference, function(r) is.atomic(r) && length(r)==1L &&
                      is.null(dim(r)) && !is.na(r), logical(1))))
-    stop("Supply one named, nonmissing reference value per predictor in a list.")
+    stop("Use 'minimum', 'restricted_minimum' or a named list of one nonmissing value per predictor.")
   lv <- list()
   for (nm in vars) {
     v <- data[[nm]]
@@ -80,17 +102,21 @@ make_bars_design <- function(data,formula,reference,below_one,scale) {
     }
   }
   spec <- list(formula=paste(deparse(formula), collapse=" "),reference=reference[vars],
-               levels=lv,below_one=below_one,scale=scale)
+               levels=lv,below_one=below_one,scale=scale,reference_method=method)
   design <- adjustment_design(data,spec)
-  list(spec=spec,x=design$x)
+  keep <- pool & stats::complete.cases(design$x)
+  list(spec=spec,x=design$x,ref=design$ref,keep=keep,reference_keep=keep & candidates)
 }
 
 bars_adjustment <- function(data, formula, reference, coefficients=NULL,
                             scale=c("log_rr","rr"),
-                            below_one=c("error","cap","allow")) {
+                            below_one=c("error","cap","allow"),
+                            eligible=NULL, min_cell=5L, reference_eligible=NULL) {
   scale <- match.arg(scale)
   below_one <- match.arg(below_one)
-  design <- make_bars_design(data,formula,reference,below_one,scale)
+  pool <- adjustment_pool(data,eligible)
+  design <- make_bars_design(data,formula,reference,below_one,scale,pool,min_cell,
+                             reference_eligible)
   spec <- design$spec
   lv <- spec$levels
   vars <- names(spec$reference)
@@ -99,8 +125,12 @@ bars_adjustment <- function(data, formula, reference, coefficients=NULL,
     if (!interactive()) stop("Supply named coefficients in a script or knitted report.")
     message("Enter one value per term. Blank input cancels. Use log-link effects, not odds ratios.")
     for (nm in names(lv)) message(nm, " coding baseline = ", lv[[nm]][1L])
-    message("Scoring reference: ",paste(vars,unlist(lapply(spec$reference,as.character)),
-                                        sep="=",collapse=", "))
+    if (spec$reference_method!="fixed") {
+      message("The lowest-risk eligible profile will be selected after coefficient entry.")
+    } else {
+      message("Scoring reference: ",paste(vars,unlist(lapply(spec$reference,as.character)),
+                                          sep="=",collapse=", "))
+    }
     coefficients <- read_bars_values(terms,scale)
   }
   if (!is.numeric(coefficients) || !is.null(dim(coefficients)) ||
@@ -114,7 +144,7 @@ bars_adjustment <- function(data, formula, reference, coefficients=NULL,
   if (scale=="rr" && any(coefficients<=0)) stop("Each RR must be positive.")
   spec$coefficients <- coefficients[terms]
   spec$log_rr <- if (scale=="rr") log(spec$coefficients) else spec$coefficients
-  structure(spec,class="bars_adjustment")
+  resolve_reference(data,design,spec,min_cell)
 }
 
 adjustment_weights <- function(data, spec, event, denominator, missing_covariate) {
@@ -144,7 +174,8 @@ adjustment_weights <- function(data, spec, event, denominator, missing_covariate
 
 # A separate log-binomial fit uses observed eligible records in its own sample.
 bars_learn <- function(data, formula, reference, eligible=NULL,
-                       below_one=c("error","cap","allow")) {
+                       below_one=c("error","cap","allow"), min_cell=5L,
+                       reference_eligible=NULL) {
   below_one <- match.arg(below_one)
   if (!inherits(formula,"formula") || length(formula)!=3L || !is.name(formula[[2L]]))
     stop("Use a single binary response and predictors, e.g. event ~ age + group.")
@@ -152,29 +183,42 @@ bars_learn <- function(data, formula, reference, eligible=NULL,
   if (!is.data.frame(data) || !outcome %in% names(data)) stop("Unknown outcome.")
   rhs <- stats::as.formula(call("~",formula[[3L]]),env=baseenv())
   if (outcome %in% all.vars(rhs)) stop("The response cannot be a predictor.")
-  if (is.null(eligible)) eligible <- rep(TRUE,nrow(data))
-  if (!is.logical(eligible) || !is.null(dim(eligible)) ||
-      length(eligible)!=nrow(data) || anyNA(eligible))
-    stop("Supply one TRUE or FALSE per adjustment row.")
+  eligible <- adjustment_pool(data,eligible)
   y <- data[[outcome]]
   if (!(is.numeric(y) || is.logical(y)) || !is.null(dim(y)) ||
       any(eligible & !is.na(y) & !(y %in% 0:1)))
     stop("Use a binary adjustment response with missing values coded NA.")
-  design <- make_bars_design(data,rhs,reference,below_one,"log_rr")
-  keep <- eligible & !is.na(y) & stats::complete.cases(design$x)
+  design <- make_bars_design(data,rhs,reference,below_one,"log_rr",
+                             eligible & !is.na(y),min_cell,reference_eligible)
+  keep <- design$keep
   use_y <- as.numeric(y[keep])
   if (length(unique(use_y)) != 2L) stop("Need events and nonevents in the adjustment sample.")
   X <- cbind("(Intercept)"=1,design$x[keep,,drop=FALSE])
-  fit <- stats::glm.fit(X,use_y,family=stats::binomial(link="log"),
-    start=c(log(mean(use_y)),rep(0,ncol(X)-1L)),control=stats::glm.control(maxit=150))
+  notes <- character()
+  fit <- withCallingHandlers(
+    stats::glm.fit(X,use_y,family=stats::binomial(link="log"),
+      start=c(log(mean(use_y)),rep(0,ncol(X)-1L)),control=stats::glm.control(maxit=150)),
+    warning=function(w) notes <<- c(notes,conditionMessage(w)))
   if (!isTRUE(fit$converged) || isTRUE(fit$boundary) ||
       any(!is.finite(fit$coefficients)) || fit$rank<ncol(X) ||
       any(!is.finite(fit$fitted.values) | fit$fitted.values<=0 | fit$fitted.values>=1))
     stop("The log-binomial model is singular, on the boundary or failed to converge.")
-  if (any(abs(fit$coefficients)>10)) warning("Large log-risk coefficient. Review sparse cells.")
+  large <- fit$coefficients[abs(fit$coefficients)>10]
+  if (length(large)) {
+    label <- paste(names(large),signif(large,5),sep="=",collapse=", ")
+    advice <- if (any(names(large)!="(Intercept)")) "Review sparse cells and predictor units." else
+      "Check predictor centering. The intercept cancels in risk ratios."
+    msg <- paste0(outcome," has large log-risk coefficients (",label,"). ",advice)
+    notes <- c(notes,msg)
+    warning(msg,call.=FALSE)
+  }
   spec <- design$spec
   spec$coefficients <- spec$log_rr <- fit$coefficients[-1L]
   spec$training <- list(outcome=outcome,eligible=sum(eligible),observed=sum(keep),
-                        events=sum(use_y),intercept=unname(fit$coefficients[1L]))
-  structure(spec,class="bars_adjustment")
+                        events=sum(use_y),intercept=unname(fit$coefficients[1L]),
+                        converged=fit$converged,boundary=fit$boundary,rank=fit$rank,
+                        iterations=fit$iter,min_fitted=min(fit$fitted.values),
+                        max_fitted=max(fit$fitted.values),large_terms=large,
+                        warnings=unique(notes))
+  resolve_reference(data,design,spec,min_cell,use_y)
 }

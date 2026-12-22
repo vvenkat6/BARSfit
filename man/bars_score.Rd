@@ -63,8 +63,20 @@ been estimated from the same dataset. Use separate training data when validating
 propensity column per outcome. subjects holds long-form final score, raw_score,
 ever, cases, proportion and contribution totals. history gives the original row,
 standardized id, occasion, before and after scores, increments and indicators.
-audit gives per-outcome counts and summaries. settings records the priors,
-adjustments and scoring options. bars_run also returns fit. Printing returns
+audit gives per-outcome counts and summaries. \code{reference_method} is
+fixed, minimum, restricted_minimum or none. \code{reference_pool_n}
+counts the candidate rows and \code{reference_zero_event_level} indicates a
+selected level with zero events in the model sample. Unavailable diagnostics
+are missing for older recipes or supplied effects. \code{reference_n} counts exact profile matches
+in the adjustment pool. For legacy adjustments, support details are missing.
+\code{events_below_one} counts risk ratios below one, and
+\code{events_capped} counts those actually capped. \code{pct_capped} uses
+all observed events with a usable contribution as the denominator and is
+missing when none are usable. \code{events_full_weight} includes both
+unchanged unit contributions and those capped at one. Together with
+\code{events_downweighted} and \code{events_upweighted}, these counts sum
+to \code{usable_events}. settings records the priors, adjustments and
+scoring options. bars_run also returns fit. Printing returns
 the object invisibly. Subject-level tables contain the supplied identifiers.}
 \examples{
 d <- data.frame(id=rep(1:60, each=2), slot=rep(1:2,60),

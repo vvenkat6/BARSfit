@@ -60,5 +60,55 @@ local({
   # Both groups must contain a mix of observed outcomes.
   d$exposed <- as.integer(d$person %% 6L %in% c(1,4,5))
   recipe <- suppressMessages(guide(d,ask))
-  stopifnot(!length(answers),bars_guide(d,recipe)$audit$adjusted)
+  stopifnot(!length(answers),bars_guide(d,recipe)$audit$adjusted,
+            identical(recipe$adjustment$event$reference,list(exposed=0)))
+
+  # The estimated risk is lower for exposed rows (10/60 versus 30/60).
+  d$exposed <- as.integer(d$person %% 6L %in% c(1,2,4))
+  answers <- c("person","occasion","event","","","","","estimate",
+               "exposed",":minimum","","","","")
+  recipe <- suppressMessages(guide(d,ask))
+  stopifnot(!length(answers),recipe$adjustment$event$reference$exposed==1,
+            bars_guide(d,recipe)$audit$events_below_one==0)
+
+  # Supply the coefficient in place of interactive entry. Only high-risk
+  # rows are in the reference pool, so the other group triggers the cap.
+  d$group <- factor(ifelse(d$exposed==1,"low","high"),levels=c("high","low"))
+  d$pool <- d$group=="high"
+  answers <- c("person","occasion","event","","","","","rr",
+               "group,occasion",":minimum","cap","pool","","")
+  manual <- function(...) bars_adjustment(...,coefficients=c(grouplow=0.5,occasion=1.1))
+  recipe <- suppressMessages(guide(d,ask,manual_adjustment=manual))
+  # The recipe should preserve the reference when that flag disappears.
+  d$pool <- NULL
+  stopifnot(!length(answers),recipe$adjustment$event$reference$group=="high",
+            recipe$adjustment$event$reference$occasion==1,
+            bars_guide(d,recipe)$audit$events_below_one==10)
+
+  # The first 48 subjects form the adjustment sample. Within that sample
+  # only the higher-risk group can supply the restricted reference.
+  d$adjust <- d$person<=48L
+  d$pool <- d$group=="high" | !d$adjust
+  prefix <- c("person","occasion","event","","","","")
+  answers <- c(prefix,"estimate","exposed",":restricted_minimum","cap","adjust","")
+  stopifnot(inherits(try(suppressMessages(guide(d,ask)),silent=TRUE),"try-error"),
+            !length(answers))
+  tail_answers <- c(":restricted_minimum","cap","adjust","pool","","")
+  answers <- c(prefix,"estimate","exposed",tail_answers)
+  estimated <- suppressMessages(guide(d,ask))
+  stopifnot(!length(answers),estimated$adjustment$event$training$observed==96,
+            estimated$adjustment$event$reference$exposed==0)
+  answers <- c(prefix,"rr","group,occasion",tail_answers)
+  supplied <- suppressMessages(guide(d,ask,manual_adjustment=manual))
+  stopifnot(!length(answers),supplied$adjustment$event$reference$group=="high",
+            supplied$adjustment$event$reference$occasion==1)
+  d$adjust <- d$pool <- NULL
+  for (saved in list(estimated,supplied)) {
+    info <- saved$adjustment$event$reference_info
+    replay <- bars_guide(d,saved)
+    stopifnot(info$base_n==96,info$pool_n==48,
+              replay$fit$summary$observations==120,replay$audit$observed==120,
+              replay$audit$reference_method=="restricted_minimum",
+              replay$audit$events_capped==10)
+  }
 })

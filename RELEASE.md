@@ -8,14 +8,15 @@
    URL to both and the issue tracker to DESCRIPTION. Check the method reference.
    Keep research data, study-specific code and personal files outside this
    repository. Review tracked files and history before making the repository public.
-3. Open the project and run START_HERE.R. Inspect the tests and the example.
+3. Run `Rscript --vanilla tools/preflight.R` in the project directory.
+   Check the reference and prediction tests, then try START_HERE.R.
    From the parent folder use the commands below. Review errors, warnings
    and notes in the R package checks workflow on GitHub as well.
 
 ```sh
 R CMD build BARSfit
-R CMD check --no-manual BARSfit_0.2.0.tar.gz
-R CMD INSTALL BARSfit_0.2.0.tar.gz
+R CMD check --no-manual BARSfit_0.4.0.tar.gz
+R CMD INSTALL BARSfit_0.4.0.tar.gz
 Rscript --vanilla BARSfit/inst/examples/eight.R
 ```
 
@@ -25,7 +26,7 @@ Rscript --vanilla BARSfit/inst/examples/eight.R
 5. Update the README to reflect the actual release status. After approval,
    make the repository public, then enable it in the Zenodo GitHub integration
    before publishing a GitHub release. Tag the checked commit with its version
-   (for example, v0.2.0). Attach the R-built source archive if desired.
+   (for example, v0.4.0). Attach the R-built source archive if desired.
 6. Check the Zenodo record, authorship, license and archived files. Use the
    DOI for the specific version used in the analysis. Cite the BARS method
    separately. For a future CRAN submission, review the current

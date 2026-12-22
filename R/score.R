@@ -117,13 +117,29 @@ bars_score <- function(data, fit, id, occasion, outcomes=NULL, adjustment=NULL,
       total1=cum1[last],total0=cum0[last],raw_score=raw_score,score=score)
     wide[[paste0(nm,"_propensity")]] <- score
     good <- score[is.finite(score)]
+    # Version 0.2 recipes used explicit profiles without reference metadata.
+    method <- if (is.null(spec)) "none" else if (is.null(spec$reference_method)) "fixed" else
+      spec$reference_method
+    info <- spec$reference_info
+    usable <- event & !is.na(w$weight)
+    capped <- if (identical(spec$below_one,"cap")) sum(w$below) else 0L
     audits[[i]] <- data.frame(outcome=nm,alpha=a,beta=b,adjusted=!is.null(spec),
       subjects=length(ids),observed=sum(observed),events=sum(event),
       ineligible=sum(!mask),missing_outcome=sum(mask & is.na(y)),
       prior_only=sum(none),missing_adjustment=sum(event & is.na(w$weight)),
       events_below_one=sum(w$below),missing_score=sum(is.na(score)),
       mean=if(length(good)) mean(good) else NA_real_,sd=stats::sd(good),
-      min=if(length(good)) min(good) else NA_real_,max=if(length(good)) max(good) else NA_real_)
+      min=if(length(good)) min(good) else NA_real_,max=if(length(good)) max(good) else NA_real_,
+      reference_method=method,reference_risk=if (is.null(info)) NA_real_ else info$risk,
+      reference_n=if (is.null(info)) NA_integer_ else info$n,
+      reference_sparse=if (is.null(info)) NA else info$sparse,
+      usable_events=sum(usable),events_capped=capped,
+      pct_capped=if (any(usable)) 100*capped/sum(usable) else NA_real_,
+      events_full_weight=sum(w$weight[usable]==1),
+      events_downweighted=sum(w$weight[usable]<1),
+      events_upweighted=sum(w$weight[usable]>1),
+      reference_pool_n=if (is.null(info$pool_n)) NA_integer_ else info$pool_n,
+      reference_zero_event_level=if (is.null(info$zero_event_level)) NA else info$zero_event_level)
   }
   structure(list(wide=wide, subjects=do.call(rbind,subjects),
     history=do.call(rbind,histories), audit=do.call(rbind,audits),

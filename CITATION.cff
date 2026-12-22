@@ -5,7 +5,7 @@ title: "BARSfit: Estimate Beta Priors and Summarize Repeated Binary Outcomes"
 authors:
   - family-names: "Venkat"
     given-names: "Vaishnavi"
-version: "0.2.0"
+version: "0.4.0"
 abstract: "An R package for estimating empirical Bayes beta priors and calculating raw and covariate-adjusted history scores for repeated binary outcomes."
 keywords:
   - BARS

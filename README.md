@@ -3,7 +3,8 @@
 **Beta Approach for Risk Summarization** · Vaishnavi Venkat
 
 Fit beta priors, turn repeated binary observations into scores and inspect
-the contribution of each occasion.
+the contribution of each occasion. Version 0.4.0 is a development snapshot.
+See [what changed](NEWS.md) and the release checklist in the repository.
 
 ## Try it in RStudio
 
@@ -36,6 +37,11 @@ first_observed and two trials. Leave both eligibility flags blank to use
 all rows. Choose rr, predictor 4 and reference 0. Use the default policy for
 risk ratios below one, then type 2 as the illustrative risk ratio. Accept
 weighted and prior. These numbers are examples for the synthetic data only.
+To try a minimum-risk option, enter `:minimum` or `:restricted_minimum` at the first reference
+prompt for an outcome. With supplied coefficients the next eligibility
+prompt selects the base sample. Leave it blank for all complete profiles.
+The restricted option then asks for a separate, required 0/1 column to
+define which of those rows can supply the reference.
 
 ```r
 guided$fit$summary
@@ -49,7 +55,7 @@ repeat_run <- bars_guide(d, readRDS("bars_recipe.rds"))
 ```
 
 A saved recipe re-estimates the priors but reuses the saved adjustment
-coefficients. To freeze both, use bars_score with the original fit and
+coefficients and selected reference. To freeze both steps, use bars_score with the original fit and
 adjustment, specifying the scoring mask for the new rows.
 
 ## Bring your own data
@@ -108,6 +114,142 @@ scores <- bars_score(d, result$fit, "person", "occasion",
                      adjustment=result$settings$adjustment)
 stopifnot(identical(scores$wide,result$wide))
 ```
+
+## Choose a scoring reference
+
+A factor's first level determines the regression coding. The scoring
+reference determines which event receives weight one. You can choose
+these independently for every outcome.
+
+- A named list, such as `list(exposed = 0)`, keeps a prespecified profile.
+  This is the same interface as in 0.2.0.
+- `reference = "minimum"` uses the observed predictor combination with the
+  lowest model risk. The package compares the full linear predictors,
+  including any interactions. A tie selects the first matching row in input
+  order. The reference stays fixed when you apply the model to other data.
+- `reference = "restricted_minimum"` limits the search to observed profiles
+  satisfying a separate rule that you supply via `reference_eligible`.
+  The log-binomial model still uses the full eligible fitting sample.
+
+Try the first two options with the same synthetic outcome, fitted coefficients and
+priors. Here the first group has higher risk, so choosing that group as a
+fixed reference illustrates the effect of capping.
+
+```r
+d <- bars_example()
+d$group <- factor(ifelse(d$exposed == 1, "first", "second"),
+                  levels = c("first", "second"))
+fixed <- bars_learn(d, event ~ group, reference = list(group = "first"),
+                    below_one = "cap")
+lowest <- bars_learn(d, event ~ group, reference = "minimum")
+lowest$reference
+lowest$reference_info
+lowest$training
+
+prior <- bars_fit(d, "person", "occasion", "event")
+compare <- function(adj) {
+  z <- bars_score(d, prior, "person", "occasion", adjustment = adj)
+  z$audit[c("reference_method", "reference_risk", "events_capped",
+            "pct_capped", "events_full_weight", "events_downweighted")]
+}
+rbind(compare(fixed), compare(lowest))
+```
+
+The two groups have 30 and 10 events in 60 observations each. The fixed
+profile gives 30 full contributions and caps another 10 at one. Selecting
+the second group as the minimum gives 10 full contributions and reduces
+the other 30 to one third each. A cap only affects events with a risk
+ratio below one. `pct_capped` uses all events with usable weights.
+
+For an estimated model, the candidate pool is the complete eligible
+fitting sample, including events and nonevents. With supplied coefficients
+the package needs only the predictors. To restrict it to observed outcomes,
+provide a mask as in this example.
+
+```r
+external <- bars_adjustment(d, ~ group, reference = "minimum",
+                            coefficients = c(groupsecond = 1/3), scale = "rr",
+                            eligible = !is.na(d$event))
+external$reference
+```
+
+Supplied relative effects suffice to rank profiles. Absolute risk and
+event counts are unavailable in this mode. A new event outside the
+original pool can have lower risk than the saved profile. In that case
+the default stops so you can review the reference and scoring policy.
+
+### Restrict which rows can supply the reference
+
+Here a prespecified flag restricts the reference to the first group.
+Both groups still inform the fitted coefficients and both are scored.
+The first group has higher risk in these synthetic data, so this example
+explicitly caps lower-risk event contributions at one.
+
+```r
+d <- bars_example()
+d$pool <- d$exposed == 1
+restricted <- bars_learn(
+  d, event ~ exposed,
+  reference = "restricted_minimum",
+  reference_eligible = d$pool,
+  below_one = "cap"
+)
+restricted$reference
+restricted$reference_info[c("base_n", "pool_n", "n", "events")]
+prior <- bars_fit(d, "person", "occasion", "event")
+check <- bars_score(d, prior, "person", "occasion", adjustment = restricted)
+check$audit[c("usable_events", "events_capped", "reference_zero_event_level")]
+stopifnot(restricted$training$observed == 120,
+          restricted$reference_info$pool_n == 60,
+          check$audit$events_capped == 10)
+```
+
+For external coefficients use the same `reference` and `reference_eligible`
+arguments with `bars_adjustment()`. Each user-defined mask must contain one
+TRUE or FALSE per row. Handle unknown eligibility explicitly. The package
+stops if the intersection with complete eligible records is empty. A
+stored adjustment reuses its resolved reference when scoring future data.
+
+| Argument | Which rows does it control? |
+|---|---|
+| `bars_fit(eligible = ...)` | Reports that can enter the beta prior |
+| `bars_learn(eligible = ...)` | Records that can enter the risk model |
+| `reference_eligible` | Candidates for the restricted minimum within the eligible complete records |
+| `bars_score(eligible = ...)` | Trials used to update each subject's score |
+
+Choose the reference population from the scientific question and document
+the rule. Include any needed interactions in the model. A restricted minimum
+can still produce sparse profiles or cap many events. The default
+`below_one = "error"` requires an explicit policy for events below the
+reference risk.
+
+### Check the selected profile
+
+Inspect `lowest$reference_info` before using the model. It shows the
+pool size, number tied at the minimum, exact matches, event counts and
+fitted risk. With `min_cell = 5L`, a minimum triggers a warning if fewer
+than five events or five nonevents match the profile. With supplied
+coefficients, the warning checks for fewer than five matching rows.
+This configurable threshold is a diagnostic. It never removes levels,
+refits the model or changes the chosen profile.
+
+A continuous predictor can make an exact profile unique. Check
+`lowest$reference_info$level_counts` for marginal counts by factor and
+binary level, including levels with no events. Review
+`lowest$training$warnings` and the fitted risk range before interpreting
+a very low minimum. An extreme reference can reduce almost every event
+weight. Compare against a prespecified profile if the minimum is unstable.
+Keep unique profiles and small counts private.
+
+For either minimum method, a selected factor or binary level with zero
+events in the **full fitted sample** triggers a separate
+`bars_zero_event_reference` warning. Inspect
+`restricted$reference_info$zero_event_levels` for the affected levels.
+`base_level_counts` describes the full sample and `level_counts` describes
+the candidate pool. A predictor category with no events in the pool alone
+does not trigger this model warning. Supplied coefficients have no observed
+response in this interface, so their zero-event flag is missing. Warnings
+leave the selected profile and the model unchanged.
 
 ## Which results do I use?
 
@@ -226,10 +368,16 @@ numerical checks pass. Report selection rules, population sizes, outcome counts,
 recurrence patterns and sensitivity to missingness and informative stopping.
 No intervals are estimated. Compare likelihoods only for the same records.
 
-## Method
+## Method and application
 
-Diaz-Santana MV, Rogers M, Weinberg CR (2025).
+Díaz-Santana MV, Rogers M, Weinberg CR (2025).
 [Beta Approach for Risk Summarization](https://doi.org/10.1097/EDE.0000000000001880).
+*Epidemiology* 36, 591–598.
 
-Venkat V, Goldblatt D, Rogers M, Diaz-Santana MV, Weinberg CR (2026). 
+Venkat V, Goldblatt D, Rogers M, et al. (2026).
 [History of miscarriage and type 2 diabetes](https://doi.org/10.1038/s41598-026-71644-6).
+*Scientific Reports* 16, 35043. See Supplemental Methods S1 for an
+application of covariate adjustment.
+
+Report the package version, reference rule, adjustment sample, denominator
+and any cap policy alongside the study-specific eligibility rules.

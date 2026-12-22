@@ -32,10 +32,15 @@ adjustments <- setNames(vector("list",length(outcomes)),outcomes)
 adjustments$gdm <- bars_adjustment(d, ~ exposed, list(exposed=0),
                                    coefficients=c(exposed=1.5),scale="rr")
 adjustments$miscarriage <- bars_adjustment(d, ~ age_step + exposed,
-    list(age_step=0,exposed=0),coefficients=c(age_step=log(1.05),exposed=log(1.3)))
+    reference="minimum", coefficients=c(age_step=log(1.05),exposed=log(1.3)),
+    eligible=masks$miscarriage)
 # The other endpoints, including the composite, are explicitly unadjusted.
 result <- bars_score(d,fit,"person","slot",adjustment=adjustments,eligible=masks)
 print(result)
+print(result$audit[c("outcome","reference_method","usable_events","events_capped")])
 print(head(result$wide))
 stopifnot(nrow(result$wide)==n,ncol(result$wide)==9,
+          result$audit$reference_method[result$audit$outcome=="gdm"]=="fixed",
+          result$audit$reference_method[result$audit$outcome=="miscarriage"]=="minimum",
+          sum(result$audit$events_capped)==0,
           nrow(result$history)==nrow(d)*length(outcomes))
