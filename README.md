@@ -232,4 +232,4 @@ Diaz-Santana MV, Rogers M, Weinberg CR (2025).
 [Beta Approach for Risk Summarization](https://doi.org/10.1097/EDE.0000000000001880).
 
 Venkat, V., Goldblatt, D., Rogers, M. et al (2026). 
-[History of miscarriage and type 2 diabetes] (https://doi.org/10.1038/s41598-026-71644-6).
+[History of miscarriage and type 2 diabetes](https://doi.org/10.1038/s41598-026-71644-6).
