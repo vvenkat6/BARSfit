@@ -3,8 +3,7 @@
 **Beta Approach for Risk Summarization** · Vaishnavi Venkat
 
 Fit beta priors, turn repeated binary observations into scores and inspect
-the contribution of each occasion. Version 0.4.0 is a development snapshot.
-See [what changed](NEWS.md) and the release checklist in the repository.
+the contribution of each occasion. 
 
 ## Try it in RStudio
 
