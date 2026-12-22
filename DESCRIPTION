@@ -2,7 +2,7 @@ Package: BARSfit
 Type: Package
 Title: Estimate Beta Priors and Summarize Repeated Binary Outcomes
 Version: 0.4.0
-Authors@R: person("Vaishnavi", "Venkat", email = "maintainer@example.invalid",
+Authors@R: person("Vaishnavi", "Venkat", email = "vaishu.ruby@gmail.com",
     role = c("aut", "cre"))
 Author: Vaishnavi Venkat [aut, cre]
 Maintainer: Vaishnavi Venkat <maintainer@example.invalid>
