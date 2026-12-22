@@ -1,0 +1,14 @@
+cff-version: "1.2.0"
+message: "Please cite the archived BARSfit release used in your analysis and cite the original BARS methods paper separately."
+type: software
+title: "BARSfit: Estimate Beta Priors and Summarize Repeated Binary Outcomes"
+authors:
+  - family-names: "Venkat"
+    given-names: "Vaishnavi"
+version: "0.2.0"
+abstract: "An R package for estimating empirical Bayes beta priors and calculating raw and covariate-adjusted history scores for repeated binary outcomes."
+keywords:
+  - BARS
+  - empirical Bayes
+  - repeated binary outcomes
+  - R

@@ -1,0 +1,20 @@
+Package: BARSfit
+Type: Package
+Title: Estimate Beta Priors and Summarize Repeated Binary Outcomes
+Version: 0.2.0
+Authors@R: person("Vaishnavi", "Venkat", email = "maintainer@example.invalid",
+    role = c("aut", "cre"))
+Author: Vaishnavi Venkat [aut, cre]
+Maintainer: Vaishnavi Venkat <maintainer@example.invalid>
+Description: Estimate empirical Bayes beta priors for one or several binary
+    outcomes using the Beta Approach for Risk Summarization (BARS) of
+    Diaz-Santana, Rogers and Weinberg (2025) <doi:10.1097/EDE.0000000000001880>.
+    Construct ordered histories under explicit selection rules, maximize
+    the sequential Bernoulli likelihood on an adaptive grid, and check the
+    solution using independent numerical optimization. Calculate raw and
+    covariate-adjusted history scores with supplied or fitted log-risk
+    coefficients and inspect each sequential update.
+License: file LICENSE
+Encoding: UTF-8
+Depends: R (>= 4.1.0)
+Imports: stats
